@@ -27,6 +27,8 @@ public interface ProductRepository extends JpaRepository<Product, UUID> {
             "where p.state='ACTIVE'")
     List<Product> findAllProducts();
 
+    List<Product> findAllByState(State state);
+
     @EntityGraph(attributePaths = "category")
     @Query("select p from Product p where p.state = :state "
             + "and (:word is null or p.name like :word or p.description like :word) "

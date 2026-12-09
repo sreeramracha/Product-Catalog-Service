@@ -1,6 +1,12 @@
 import type { NextConfig } from "next";
 
+const authServiceUrl =
+	process.env.AUTH_SERVICE_URL ?? "http://localhost:8081";
+
 const nextConfig: NextConfig = {
+	env: {
+		NEXT_PUBLIC_AUTH_SERVICE_ORIGIN: new URL(authServiceUrl).origin,
+	},
 	async rewrites() {
 		return [
 			{
@@ -9,7 +15,11 @@ const nextConfig: NextConfig = {
 			},
 			{
 				source: "/auth-api/:path*",
-				destination: `${process.env.AUTH_SERVICE_URL ?? "http://localhost:8081"}/:path*`,
+				destination: `${authServiceUrl}/:path*`,
+			},
+			{
+				source: "/payment-api/:path*",
+				destination: `${process.env.PAYMENT_SERVICE_URL ?? "http://localhost:8082"}/:path*`,
 			},
 		];
 	},

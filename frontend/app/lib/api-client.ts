@@ -1,9 +1,10 @@
-export async function apiRequest<T>(
+async function request<T>(
+	url: string,
 	path: string,
 	init?: RequestInit,
 	token?: string,
 ): Promise<T> {
-	const response = await fetch(`/api${path}`, {
+	const response = await fetch(`${url}${path}`, {
 		...init,
 		headers: {
 			...(init?.body ? { "Content-Type": "application/json" } : {}),
@@ -21,5 +22,26 @@ export async function apiRequest<T>(
 		return undefined as T;
 	}
 
-	return response.json() as Promise<T>;
+	const contentType = response.headers.get("content-type") ?? "";
+	if (contentType.includes("application/json")) {
+		return response.json() as Promise<T>;
+	}
+
+	return (await response.text()) as T;
+}
+
+export function apiRequest<T>(
+	path: string,
+	init?: RequestInit,
+	token?: string,
+): Promise<T> {
+	return request<T>("/api", path, init, token);
+}
+
+export function paymentRequest<T>(
+	path: string,
+	init?: RequestInit,
+	token?: string,
+): Promise<T> {
+	return request<T>("/payment-api", path, init, token);
 }

@@ -9,8 +9,9 @@ type CatalogViewOptions = {
 	products: Product[];
 	query: string;
 	categoryFilter: string;
+	appliedRange: { min: string; max: string } | null;
 	showFavorites: boolean;
-	favoriteIds: number[];
+	favoriteIds: string[];
 	sortOrder: string;
 	currentPage: number;
 	setCurrentPage: Dispatch<SetStateAction<number>>;
@@ -20,6 +21,7 @@ export function useCatalogView({
 	products,
 	query,
 	categoryFilter,
+	appliedRange,
 	showFavorites,
 	favoriteIds,
 	sortOrder,
@@ -45,13 +47,23 @@ export function useCatalogView({
 				!normalizedQuery ||
 				product.name?.toLowerCase().includes(normalizedQuery) ||
 				product.description?.toLowerCase().includes(normalizedQuery);
+			const matchesPriceRange =
+				!appliedRange ||
+				(product.price >= Number(appliedRange.min) &&
+					product.price <= Number(appliedRange.max));
 			const matchesCategory =
 				categoryFilter === "All categories" ||
 				product.category?.name === categoryFilter;
 			const matchesFavorites =
 				!showFavorites || favoriteIds.includes(product.id);
-			return matchesQuery && matchesCategory && matchesFavorites;
+			return (
+				matchesQuery &&
+				matchesPriceRange &&
+				matchesCategory &&
+				matchesFavorites
+			);
 		});
+		if (sortOrder === "relevance") return filteredProducts;
 		return [...filteredProducts].sort((first, second) => {
 			switch (sortOrder) {
 				case "name-desc":
@@ -66,6 +78,7 @@ export function useCatalogView({
 		});
 	}, [
 		categoryFilter,
+		appliedRange,
 		favoriteIds,
 		products,
 		query,

@@ -8,7 +8,7 @@ import type { Product, Toast } from "../types";
 export function useFavorites(
 	setToast: Dispatch<SetStateAction<Toast | null>>,
 ) {
-	const [favoriteIds, setFavoriteIds] = useState<number[]>([]);
+	const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
 	const [favoritesReady, setFavoritesReady] = useState(false);
 
 	useEffect(() => {
@@ -20,9 +20,7 @@ export function useFavorites(
 				const parsedFavorites: unknown = JSON.parse(savedFavorites);
 				if (
 					Array.isArray(parsedFavorites) &&
-					parsedFavorites.every(
-						(id) => typeof id === "number" && Number.isFinite(id),
-					)
+					parsedFavorites.every((id) => typeof id === "string")
 				) {
 					setFavoriteIds(parsedFavorites);
 				}

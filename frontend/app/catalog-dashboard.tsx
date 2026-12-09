@@ -1,18 +1,26 @@
 "use client";
 
 import { ArrowDownWideNarrow, X } from "lucide-react";
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { CatalogContent } from "./components/CatalogContent";
 import { CatalogHeader } from "./components/CatalogHeader";
 import { CatalogSidebar } from "./components/CatalogSidebar";
+import { CartDialog } from "./components/CartDialog";
 import { ProductDialogs } from "./components/ProductDialogs";
-import { AUTH_TOKEN_STORAGE_KEY } from "./constants";
+import {
+	AUTH_EMAIL_STORAGE_KEY,
+	AUTH_TOKEN_STORAGE_KEY,
+} from "./constants";
 import { useCatalogView } from "./hooks/useCatalogView";
 import { useFavorites } from "./hooks/useFavorites";
-import { apiRequest } from "./lib/api-client";
+import { apiRequest, paymentRequest } from "./lib/api-client";
 import { formatPrice } from "./lib/format-price";
 import type {
 	AuthUser,
+	CartItem,
+	MeaningHit,
+	Payment,
+	PaymentGateway,
 	Product,
 	ProductPitch,
 	SearchResults,
@@ -24,6 +32,13 @@ export default function CatalogDashboard() {
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState("");
 	const [query, setQuery] = useState("");
+	const [appliedQuery, setAppliedQuery] = useState("");
+	const [searchMode, setSearchMode] = useState<"keyword" | "meaning">(
+		"keyword",
+	);
+	const [appliedSearchMode, setAppliedSearchMode] = useState<
+		"keyword" | "meaning"
+	>("keyword");
 	const [categoryFilter, setCategoryFilter] = useState("All categories");
 	const [minPrice, setMinPrice] = useState("");
 	const [maxPrice, setMaxPrice] = useState("");
@@ -33,8 +48,9 @@ export default function CatalogDashboard() {
 	} | null>(null);
 	const [isCreateOpen, setIsCreateOpen] = useState(false);
 	const [isSaving, setIsSaving] = useState(false);
+	const [isImporting, setIsImporting] = useState(false);
 	const [pitch, setPitch] = useState<ProductPitch | null>(null);
-	const [pitchLoading, setPitchLoading] = useState<number | null>(null);
+	const [pitchLoading, setPitchLoading] = useState<string | null>(null);
 	const [average, setAverage] = useState<number | null>(null);
 	const [averageLoading, setAverageLoading] = useState(false);
 	const [sortOrder, setSortOrder] = useState("name-asc");
@@ -50,15 +66,35 @@ export default function CatalogDashboard() {
 	const [adminUser, setAdminUser] = useState<AuthUser | null>(null);
 	const [authChecking, setAuthChecking] = useState(true);
 	const [isLoginOpen, setIsLoginOpen] = useState(false);
+	const [isSignUp, setIsSignUp] = useState(false);
 	const [isLoginLoading, setIsLoginLoading] = useState(false);
+	const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+	const [isCartOpen, setIsCartOpen] = useState(false);
+	const [cartItems, setCartItems] = useState<CartItem[]>([]);
+	const [payment, setPayment] = useState<Payment | null>(null);
+	const [selectedGateway, setSelectedGateway] =
+		useState<PaymentGateway>("STRIPE");
+	const [isCreatingPayment, setIsCreatingPayment] = useState(false);
+	const [isSyncingPayment, setIsSyncingPayment] = useState(false);
+	const [checkoutError, setCheckoutError] = useState("");
 	const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+	const productRequestId = useRef(0);
+	const idempotencyKey = useRef<{
+		fingerprint: string;
+		key: string;
+		orderRef: string;
+	} | null>(null);
+	const googlePopup = useRef<Window | null>(null);
+	const googlePopupTimer = useRef<number | null>(null);
 
 	const isAdmin = adminUser?.role === "ADMIN";
+	const cartCount = cartItems.reduce((count, item) => count + item.quantity, 0);
 	const { categories, visibleProducts, pageCount, paginatedProducts } =
 		useCatalogView({
 			products,
-			query,
+			query: "",
 			categoryFilter,
+			appliedRange,
 			showFavorites,
 			favoriteIds,
 			sortOrder,
@@ -67,26 +103,204 @@ export default function CatalogDashboard() {
 		});
 
 	const loadProducts = useCallback(async () => {
+		const requestId = ++productRequestId.current;
 		setLoading(true);
 		setError("");
 		try {
-			if (appliedRange) {
+			if (appliedQuery && appliedSearchMode === "meaning") {
+				const hits = await apiRequest<MeaningHit[]>(
+					`/products/v1/search/meaning?query=${encodeURIComponent(appliedQuery)}`,
+				);
+				if (requestId !== productRequestId.current) return;
+				const catalog = await apiRequest<Product[]>("/products");
+				const productsByName = new Map(
+					catalog.map((product) => [
+						product.name.toLocaleLowerCase(),
+						product,
+					]),
+				);
+				if (requestId !== productRequestId.current) return;
+				setProducts(
+					hits
+						.map((hit) =>
+							productsByName.get(hit.name.toLocaleLowerCase()),
+						)
+						.filter((product): product is Product =>
+							Boolean(product),
+						),
+				);
+			} else if (appliedQuery) {
+				const result = await apiRequest<SearchResults>(
+					"/products/v1/search",
+					{
+						method: "POST",
+						body: JSON.stringify({
+							query: appliedQuery,
+							maxPrice: appliedRange
+								? Number(appliedRange.max)
+								: null,
+							page: 0,
+							size: 50,
+							sortBy: "name",
+						}),
+					},
+				);
+				if (requestId !== productRequestId.current) return;
+				setProducts(result.content ?? []);
+			} else if (appliedRange) {
 				const path = `/products/search?minPrice=${encodeURIComponent(appliedRange.min)}&maxPrice=${encodeURIComponent(appliedRange.max)}&page=0&size=100&sort=price,asc`;
 				const result = await apiRequest<SearchResults>(path);
+				if (requestId !== productRequestId.current) return;
 				setProducts(result.content ?? []);
 			} else {
-				setProducts(await apiRequest<Product[]>("/products"));
+				const result = await apiRequest<Product[]>("/products");
+				if (requestId !== productRequestId.current) return;
+				setProducts(result);
 			}
 		} catch (requestError) {
+			if (requestId !== productRequestId.current) return;
 			setError(
 				requestError instanceof Error
 					? requestError.message
 					: "Could not load products from the catalog service.",
 			);
 		} finally {
-			setLoading(false);
+			if (requestId === productRequestId.current) setLoading(false);
 		}
-	}, [appliedRange]);
+	}, [appliedQuery, appliedRange, appliedSearchMode]);
+
+	function stopGooglePopupPolling() {
+		if (googlePopupTimer.current !== null) {
+			window.clearInterval(googlePopupTimer.current);
+			googlePopupTimer.current = null;
+		}
+		googlePopup.current = null;
+	}
+
+	function startGoogleSignIn() {
+		if (googlePopup.current && !googlePopup.current.closed) {
+			googlePopup.current.focus();
+			return;
+		}
+
+		setError("");
+		const popup = window.open(
+			"/auth-api/oauth2/authorization/google",
+			"google-sign-in",
+			"popup=yes,width=500,height=650,resizable=yes,scrollbars=yes",
+		);
+		if (!popup) {
+			const message =
+				"Your browser blocked the Google sign-in window. Allow popups and try again.";
+			setError(message);
+			setToast({ message, type: "error" });
+			return;
+		}
+
+		googlePopup.current = popup;
+		setIsGoogleLoading(true);
+		googlePopupTimer.current = window.setInterval(() => {
+			if (!popup.closed) return;
+			stopGooglePopupPolling();
+			setIsGoogleLoading(false);
+		}, 250);
+	}
+
+	useEffect(() => {
+		const expectedAuthOrigin = new URL(
+			process.env.NEXT_PUBLIC_AUTH_SERVICE_ORIGIN ??
+				"http://localhost:8081",
+		).origin;
+		const handleGoogleMessage = (event: MessageEvent<unknown>) => {
+			const popup = googlePopup.current;
+			if (
+				!popup ||
+				event.origin !== expectedAuthOrigin ||
+				event.source !== popup ||
+				typeof event.data !== "object" ||
+				event.data === null
+			) {
+				return;
+			}
+
+			const message = event.data as {
+				type?: unknown;
+				token?: unknown;
+			};
+			if (
+				message.type !== "shopnest:google-oauth-success" ||
+				typeof message.token !== "string" ||
+				!message.token
+			) {
+				return;
+			}
+
+			const token = message.token;
+			stopGooglePopupPolling();
+			setIsGoogleLoading(false);
+			void (async () => {
+				try {
+					const validationResponse = await fetch(
+						"/auth-api/api/auth/validateToken",
+						{
+							headers: { Authorization: `Bearer ${token}` },
+						},
+					);
+					if (!validationResponse.ok) {
+						throw new Error(
+							"Google sign-in succeeded, but the account could not be verified.",
+						);
+					}
+
+					const validatedUser =
+						(await validationResponse.json()) as AuthUser;
+					if (!validatedUser.role) {
+						throw new Error(
+							"The auth service returned an invalid account.",
+						);
+					}
+					const user = {
+						...validatedUser,
+						email: "Google account",
+					};
+					window.sessionStorage.setItem(
+						AUTH_TOKEN_STORAGE_KEY,
+						token,
+					);
+					window.sessionStorage.setItem(
+						AUTH_EMAIL_STORAGE_KEY,
+						user.email,
+					);
+					setAdminToken(token);
+					setAdminUser(user);
+					setIsLoginOpen(false);
+					setIsSignUp(false);
+					setToast({
+						message: "Signed in with Google.",
+						type: "success",
+					});
+				} catch (authError) {
+					const errorMessage =
+						authError instanceof Error
+							? authError.message
+							: "Could not complete Google sign-in.";
+					setError(errorMessage);
+					setToast({ message: errorMessage, type: "error" });
+				}
+			})();
+		};
+
+		window.addEventListener("message", handleGoogleMessage);
+		return () => {
+			window.removeEventListener("message", handleGoogleMessage);
+			if (googlePopupTimer.current !== null) {
+				window.clearInterval(googlePopupTimer.current);
+				googlePopupTimer.current = null;
+			}
+			googlePopup.current?.close();
+			googlePopup.current = null;
+		};
+	}, []);
 
 	useEffect(() => {
 		void loadProducts();
@@ -96,6 +310,9 @@ export default function CatalogDashboard() {
 		let ignored = false;
 		const savedToken = window.sessionStorage.getItem(
 			AUTH_TOKEN_STORAGE_KEY,
+		);
+		const savedEmail = window.sessionStorage.getItem(
+			AUTH_EMAIL_STORAGE_KEY,
 		);
 		if (!savedToken) {
 			setAuthChecking(false);
@@ -108,23 +325,22 @@ export default function CatalogDashboard() {
 			.then(async (response) => {
 				if (!response.ok) {
 					throw new Error(
-						"Saved admin session has expired. Please sign in again.",
+						"Your saved session has expired. Please sign in again.",
 					);
 				}
 				return (await response.json()) as AuthUser;
 			})
 			.then((user) => {
 				if (ignored) return;
-				if (user.role !== "ADMIN") {
-					throw new Error(
-						"This account does not have administrator access.",
-					);
+				if (!user.role) {
+					throw new Error("The auth service returned an invalid account.");
 				}
 				setAdminToken(savedToken);
-				setAdminUser(user);
+				setAdminUser({ ...user, email: savedEmail ?? "" });
 			})
 			.catch((authError: unknown) => {
 				window.sessionStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+				window.sessionStorage.removeItem(AUTH_EMAIL_STORAGE_KEY);
 				if (!ignored && authError instanceof Error) {
 					setToast({ message: authError.message, type: "error" });
 				}
@@ -194,6 +410,19 @@ export default function CatalogDashboard() {
 		setAppliedRange({ min: minPrice, max: maxPrice });
 	}
 
+	function searchProducts(event: FormEvent<HTMLFormElement>) {
+		event.preventDefault();
+		setError("");
+		setCurrentPage(1);
+		setAppliedQuery(query.trim());
+		setAppliedSearchMode(searchMode);
+		setSortOrder(
+			query.trim() && searchMode === "meaning"
+				? "relevance"
+				: "name-asc",
+		);
+	}
+
 	function clearPriceRange() {
 		setAppliedRange(null);
 		setMinPrice("");
@@ -244,7 +473,7 @@ export default function CatalogDashboard() {
 		setPitchLoading(product.id);
 		setError("");
 		try {
-			const response = await apiRequest<{ id: number; pitch: string }>(
+			const response = await apiRequest<{ id: string; pitch: string }>(
 				`/products/${product.id}/pitch`,
 			);
 			setPitch({ name: product.name, text: response.pitch });
@@ -256,6 +485,35 @@ export default function CatalogDashboard() {
 			);
 		} finally {
 			setPitchLoading(null);
+		}
+	}
+
+	async function importProducts() {
+		if (
+			!window.confirm(
+				"Import all available products from DummyJSON into this catalog?",
+			)
+		) {
+			return;
+		}
+		setIsImporting(true);
+		setError("");
+		try {
+			const message = await apiRequest<string>(
+				"/internal/products/import",
+				{ method: "POST" },
+				adminToken,
+			);
+			await loadProducts();
+			setToast({ message, type: "success" });
+		} catch (requestError) {
+			setError(
+				requestError instanceof Error
+					? requestError.message
+					: "Could not import products.",
+			);
+		} finally {
+			setIsImporting(false);
 		}
 	}
 
@@ -289,66 +547,125 @@ export default function CatalogDashboard() {
 		}
 	}
 
-	async function loginAsAdmin(event: FormEvent<HTMLFormElement>) {
+	async function authenticate(email: string, password: string) {
+		const loginResponse = await fetch("/auth-api/api/auth/login", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ email, password }),
+		});
+		if (!loginResponse.ok) {
+			throw new Error(
+				loginResponse.status === 401
+					? "Email or password is incorrect."
+					: (await loginResponse.text()) || "Could not sign in.",
+			);
+		}
+
+		const loginResult = (await loginResponse.json()) as { token: string };
+		const validationResponse = await fetch(
+			"/auth-api/api/auth/validateToken",
+			{
+				headers: { Authorization: `Bearer ${loginResult.token}` },
+			},
+		);
+		if (!validationResponse.ok) {
+			throw new Error(
+				"Sign-in succeeded, but the account role could not be verified.",
+			);
+		}
+		const validatedUser = (await validationResponse.json()) as AuthUser;
+		if (!validatedUser.role) {
+			throw new Error("The auth service returned an invalid account.");
+		}
+		return {
+			token: loginResult.token,
+			user: { ...validatedUser, email },
+		};
+	}
+
+	async function login(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
 		const formData = new FormData(event.currentTarget);
+		const email = String(formData.get("email") ?? "").trim();
 		setIsLoginLoading(true);
 		setError("");
 		try {
-			const loginResponse = await fetch("/auth-api/api/auth/login", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					email: String(formData.get("email") ?? "").trim(),
-					password: String(formData.get("password") ?? ""),
-				}),
-			});
-			if (!loginResponse.ok) {
-				throw new Error(
-					loginResponse.status === 401
-						? "Email or password is incorrect."
-						: "Could not sign in.",
-				);
-			}
-
-			const loginResult = (await loginResponse.json()) as {
-				token: string;
-			};
-			const validationResponse = await fetch(
-				"/auth-api/api/auth/validateToken",
-				{
-					headers: { Authorization: `Bearer ${loginResult.token}` },
-				},
+			const { token, user } = await authenticate(
+				email,
+				String(formData.get("password") ?? ""),
 			);
-			if (!validationResponse.ok) {
-				throw new Error(
-					"Sign-in succeeded, but the account role could not be verified.",
-				);
-			}
-			const user = (await validationResponse.json()) as AuthUser;
-			if (user.role !== "ADMIN") {
-				throw new Error(
-					"This account does not have administrator access.",
-				);
-			}
 
 			window.sessionStorage.setItem(
 				AUTH_TOKEN_STORAGE_KEY,
-				loginResult.token,
+				token,
 			);
-			setAdminToken(loginResult.token);
+			window.sessionStorage.setItem(AUTH_EMAIL_STORAGE_KEY, email);
+			setAdminToken(token);
 			setAdminUser(user);
 			setIsLoginOpen(false);
+			setIsSignUp(false);
 			setToast({
-				message: `Signed in as admin: ${user.email}`,
+				message: `Signed in as ${user.email}.`,
 				type: "success",
 			});
 		} catch (requestError) {
-			setError(
+			const message =
 				requestError instanceof Error
 					? requestError.message
-					: "Could not sign in.",
+					: "Could not sign in.";
+			setError(
+				message,
 			);
+			setToast({ message, type: "error" });
+		} finally {
+			setIsLoginLoading(false);
+		}
+	}
+
+	async function signUp(event: FormEvent<HTMLFormElement>) {
+		event.preventDefault();
+		const formData = new FormData(event.currentTarget);
+		const email = String(formData.get("email") ?? "").trim();
+		const password = String(formData.get("password") ?? "");
+		setIsLoginLoading(true);
+		setError("");
+		try {
+			const signupResponse = await fetch("/auth-api/api/auth/signup", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ email, password }),
+			});
+			if (!signupResponse.ok) {
+				throw new Error(
+					signupResponse.status === 400
+						? "Account creation failed. Check your email and password; the email may already be registered."
+						: (await signupResponse.text()) ||
+								"Could not create your account.",
+				);
+			}
+			const { token, user } = await authenticate(email, password);
+			window.sessionStorage.setItem(
+				AUTH_TOKEN_STORAGE_KEY,
+				token,
+			);
+			window.sessionStorage.setItem(AUTH_EMAIL_STORAGE_KEY, email);
+			setAdminToken(token);
+			setAdminUser(user);
+			setIsLoginOpen(false);
+			setIsSignUp(false);
+			setToast({
+				message: `Account created. Welcome, ${user.email}.`,
+				type: "success",
+			});
+		} catch (requestError) {
+			const message =
+				requestError instanceof Error
+					? requestError.message
+					: "Could not create your account.";
+			setError(
+				message,
+			);
+			setToast({ message, type: "error" });
 		} finally {
 			setIsLoginLoading(false);
 		}
@@ -356,11 +673,147 @@ export default function CatalogDashboard() {
 
 	function logoutAdmin() {
 		window.sessionStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+		window.sessionStorage.removeItem(AUTH_EMAIL_STORAGE_KEY);
 		setAdminToken("");
 		setAdminUser(null);
+		setPayment(null);
+		idempotencyKey.current = null;
+		setCheckoutError("");
 		setEditingProduct(null);
 		setIsCreateOpen(false);
-		setToast({ message: "Admin session signed out.", type: "success" });
+		setToast({ message: "You have signed out.", type: "success" });
+	}
+
+	function addToCart(product: Product) {
+		setCartItems((current) => {
+			const existing = current.find(
+				(item) => item.product.id === product.id,
+			);
+			return existing
+				? current.map((item) =>
+						item.product.id === product.id
+							? { ...item, quantity: item.quantity + 1 }
+							: item,
+					)
+				: [...current, { product, quantity: 1 }];
+		});
+		setPayment(null);
+		setCheckoutError("");
+		setToast({ message: `${product.name} added to cart.`, type: "success" });
+	}
+
+	function updateCartQuantity(productId: string, quantity: number) {
+		setCartItems((current) =>
+			quantity <= 0
+				? current.filter((item) => item.product.id !== productId)
+				: current.map((item) =>
+						item.product.id === productId
+							? { ...item, quantity }
+							: item,
+					),
+		);
+		setPayment(null);
+		setCheckoutError("");
+	}
+
+	function changePaymentGateway(gateway: PaymentGateway) {
+		if (payment?.status === "PENDING") return;
+		setSelectedGateway(gateway);
+		setPayment(null);
+		idempotencyKey.current = null;
+		setCheckoutError("");
+	}
+
+	async function createPayment(forceNewAttempt = false) {
+		if (!adminToken || cartItems.length === 0) return;
+		const amount = cartItems.reduce(
+			(total, item) =>
+				total + Math.round(item.product.price * 100) * item.quantity,
+			0,
+		);
+		if (amount < 100) {
+			setCheckoutError(
+				"The payment service requires an order total of at least $1.00.",
+			);
+			return;
+		}
+
+		const fingerprint = cartItems
+			.map((item) => `${item.product.id}:${item.quantity}`)
+			.sort()
+			.join("|") + `:${selectedGateway}`;
+		if (
+			forceNewAttempt ||
+			idempotencyKey.current?.fingerprint !== fingerprint
+		) {
+			idempotencyKey.current = {
+				fingerprint,
+				key: window.crypto.randomUUID(),
+				orderRef: `order-${window.crypto.randomUUID()}`,
+			};
+		}
+		const paymentAttempt = idempotencyKey.current;
+		if (!paymentAttempt) return;
+
+		setIsCreatingPayment(true);
+		setCheckoutError("");
+		try {
+			const result = await paymentRequest<Payment>(
+				"/payments",
+				{
+					method: "POST",
+					headers: {
+						"Idempotency-Key": paymentAttempt.key,
+					},
+					body: JSON.stringify({
+						orderRef: paymentAttempt.orderRef,
+						amount,
+						description: `Catalog order with ${cartCount} item${cartCount === 1 ? "" : "s"}`,
+						gateway: selectedGateway,
+						currency: "USD",
+					}),
+				},
+				adminToken,
+			);
+			setPayment(result);
+		} catch (requestError) {
+			setCheckoutError(
+				requestError instanceof Error
+					? requestError.message
+					: "Could not start the payment.",
+			);
+		} finally {
+			setIsCreatingPayment(false);
+		}
+	}
+
+	async function syncPayment() {
+		if (!payment || !adminToken) return;
+		setIsSyncingPayment(true);
+		setCheckoutError("");
+		try {
+			const updatedPayment = await paymentRequest<Payment>(
+				`/payments/${payment.id}/sync`,
+				{ method: "POST" },
+				adminToken,
+			);
+			setPayment(updatedPayment);
+			if (updatedPayment.status === "PAID") {
+				setCartItems([]);
+				setToast({
+					message: "Payment confirmed. Thank you for your order!",
+					type: "success",
+				});
+			}
+		} catch (requestError) {
+			setCheckoutError(
+				requestError instanceof Error
+					? requestError.message
+					: "Could not check the payment status.",
+			);
+		} finally {
+			setIsSyncingPayment(false);
+		}
 	}
 
 	async function updateProduct(event: FormEvent<HTMLFormElement>) {
@@ -422,10 +875,15 @@ export default function CatalogDashboard() {
 			<section className="min-w-0 flex-1">
 				<CatalogHeader
 					isAdmin={isAdmin}
+					isAuthenticated={Boolean(adminUser)}
 					authChecking={authChecking}
 					logoutAdmin={logoutAdmin}
+					importProducts={importProducts}
+					isImporting={isImporting}
 					setIsCreateOpen={setIsCreateOpen}
 					setIsLoginOpen={setIsLoginOpen}
+					setIsCartOpen={setIsCartOpen}
+					cartCount={cartCount}
 				/>
 
 				<div className="mx-auto max-w-[1440px] px-5 py-8 sm:px-8 lg:px-10">
@@ -478,6 +936,9 @@ export default function CatalogDashboard() {
 						appliedRange={appliedRange}
 						query={query}
 						setQuery={setQuery}
+						searchMode={searchMode}
+						setSearchMode={setSearchMode}
+						searchProducts={searchProducts}
 						sortOrder={sortOrder}
 						setSortOrder={setSortOrder}
 						minPrice={minPrice}
@@ -498,6 +959,7 @@ export default function CatalogDashboard() {
 						pitchLoading={pitchLoading}
 						generatePitch={generatePitch}
 						deleteProduct={deleteProduct}
+						addToCart={addToCart}
 					/>
 				</div>
 			</section>
@@ -511,7 +973,12 @@ export default function CatalogDashboard() {
 				isLoginOpen={isLoginOpen}
 				setIsLoginOpen={setIsLoginOpen}
 				isLoginLoading={isLoginLoading}
-				loginAsAdmin={loginAsAdmin}
+				loginAsAdmin={login}
+				isGoogleLoading={isGoogleLoading}
+				startGoogleSignIn={startGoogleSignIn}
+				isSignUp={isSignUp}
+				setIsSignUp={setIsSignUp}
+				signUp={signUp}
 				editingProduct={editingProduct}
 				setEditingProduct={setEditingProduct}
 				updateProduct={updateProduct}
@@ -521,8 +988,29 @@ export default function CatalogDashboard() {
 				setSelectedProduct={setSelectedProduct}
 				favoriteIds={favoriteIds}
 				toggleFavorite={toggleFavorite}
+				addToCart={addToCart}
 				toast={toast}
 				setToast={setToast}
+			/>
+			<CartDialog
+				isOpen={isCartOpen}
+				setIsOpen={setIsCartOpen}
+				items={cartItems}
+				isAuthenticated={Boolean(adminUser)}
+				payment={payment}
+				selectedGateway={selectedGateway}
+				setSelectedGateway={changePaymentGateway}
+				isCreatingPayment={isCreatingPayment}
+				checkoutError={checkoutError}
+				setCheckoutError={setCheckoutError}
+				createPayment={createPayment}
+				syncPayment={syncPayment}
+				isSyncingPayment={isSyncingPayment}
+				updateQuantity={updateCartQuantity}
+				onSignIn={() => {
+					setIsSignUp(false);
+					setIsLoginOpen(true);
+				}}
 			/>
 		</main>
 	);

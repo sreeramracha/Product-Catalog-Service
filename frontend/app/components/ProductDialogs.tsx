@@ -3,6 +3,7 @@ import {
 	Heart,
 	LoaderCircle,
 	ShieldCheck,
+	ShoppingCart,
 	Sparkles,
 	Tag,
 	X,
@@ -22,6 +23,11 @@ type Props = {
 	setIsLoginOpen: Dispatch<SetStateAction<boolean>>;
 	isLoginLoading: boolean;
 	loginAsAdmin: FormEventHandler<HTMLFormElement>;
+	isGoogleLoading: boolean;
+	startGoogleSignIn: () => void;
+	isSignUp: boolean;
+	setIsSignUp: Dispatch<SetStateAction<boolean>>;
+	signUp: FormEventHandler<HTMLFormElement>;
 	editingProduct: Product | null;
 	setEditingProduct: Dispatch<SetStateAction<Product | null>>;
 	updateProduct: FormEventHandler<HTMLFormElement>;
@@ -29,8 +35,9 @@ type Props = {
 	setPitch: Dispatch<SetStateAction<ProductPitch | null>>;
 	selectedProduct: Product | null;
 	setSelectedProduct: Dispatch<SetStateAction<Product | null>>;
-	favoriteIds: number[];
+	favoriteIds: string[];
 	toggleFavorite: (product: Product) => void;
+	addToCart: (product: Product) => void;
 	toast: Toast | null;
 	setToast: Dispatch<SetStateAction<Toast | null>>;
 };
@@ -45,6 +52,11 @@ export function ProductDialogs({
 	setIsLoginOpen,
 	isLoginLoading,
 	loginAsAdmin,
+	isGoogleLoading,
+	startGoogleSignIn,
+	isSignUp,
+	setIsSignUp,
+	signUp,
 	editingProduct,
 	setEditingProduct,
 	updateProduct,
@@ -54,6 +66,7 @@ export function ProductDialogs({
 	setSelectedProduct,
 	favoriteIds,
 	toggleFavorite,
+	addToCart,
 	toast,
 	setToast,
 }: Props) {
@@ -162,7 +175,7 @@ export function ProductDialogs({
 			{isLoginOpen && (
 				<div className="fixed inset-0 z-30 flex items-center justify-center bg-[#16231d]/40 p-4">
 					<section
-						aria-labelledby="admin-login-title"
+						aria-labelledby="account-signin-title"
 						aria-modal="true"
 						className="modal-enter w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
 						role="dialog"
@@ -170,13 +183,13 @@ export function ProductDialogs({
 						<div className="mb-5 flex items-start justify-between">
 							<div>
 								<p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.13em] text-[var(--green)]">
-									<ShieldCheck size={15} /> Admin access
+									<ShieldCheck size={15} /> Your account
 								</p>
 								<h3
 									className="mt-2 text-xl font-semibold tracking-[-0.04em]"
-									id="admin-login-title"
+									id="account-signin-title"
 								>
-									Sign in to manage products
+									{isSignUp ? "Create your account" : "Sign in"}
 								</h3>
 							</div>
 							<button
@@ -190,7 +203,11 @@ export function ProductDialogs({
 						</div>
 						<form
 							className="space-y-4"
-							onSubmit={(event) => void loginAsAdmin(event)}
+							onSubmit={(event) =>
+								void (isSignUp
+									? signUp(event)
+									: loginAsAdmin(event))
+							}
 						>
 							<FormField
 								label="Email"
@@ -202,14 +219,25 @@ export function ProductDialogs({
 								label="Password"
 								name="password"
 								type="password"
+								minLength={isSignUp ? 8 : undefined}
+								maxLength={isSignUp ? 20 : undefined}
 								required
 							/>
 							<p className="text-xs leading-5 text-[#77817b]">
-								Use an administrator account from the User Auth
-								service. Product browsing does not require
-								signing in.
+								{isSignUp
+									? "New accounts have customer access. Passwords must be 8–20 characters."
+									: "Sign in to check out. Administrator accounts also have catalog management tools."}
 							</p>
 							<div className="flex justify-end gap-2 border-t border-[var(--line)] pt-4">
+								<button
+									className="mr-auto rounded-xl px-2 py-2.5 text-xs font-semibold text-[var(--green)] hover:bg-[#f4f6f2]"
+									onClick={() => setIsSignUp(!isSignUp)}
+									type="button"
+								>
+									{isSignUp
+										? "Already have an account? Sign in"
+										: "Create an account"}
+								</button>
 								<button
 									className="rounded-xl px-4 py-2.5 text-xs font-semibold text-[#647168] hover:bg-[#f4f6f2]"
 									onClick={() => setIsLoginOpen(false)}
@@ -219,7 +247,7 @@ export function ProductDialogs({
 								</button>
 								<button
 									className="flex items-center gap-2 rounded-xl bg-[var(--green)] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[var(--green-dark)] disabled:opacity-60"
-									disabled={isLoginLoading}
+									disabled={isLoginLoading || isGoogleLoading}
 									type="submit"
 								>
 									{isLoginLoading && (
@@ -228,10 +256,30 @@ export function ProductDialogs({
 											size={14}
 										/>
 									)}{" "}
-									Sign in
+									{isSignUp ? "Create account" : "Sign in"}
 								</button>
 							</div>
 						</form>
+						<div className="my-4 flex items-center gap-3 text-[10px] uppercase tracking-[0.12em] text-[#9aa29c]">
+							<span className="h-px flex-1 bg-[var(--line)]" />
+							or
+							<span className="h-px flex-1 bg-[var(--line)]" />
+						</div>
+						<button
+							className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--line)] bg-white px-4 py-2.5 text-xs font-semibold text-[#39463e] transition hover:bg-[#f8f9f6] disabled:cursor-not-allowed disabled:opacity-60"
+							disabled={isLoginLoading || isGoogleLoading}
+							onClick={startGoogleSignIn}
+							type="button"
+						>
+							{isGoogleLoading ? (
+								<LoaderCircle className="animate-spin" size={15} />
+							) : (
+								<span aria-hidden="true" className="text-sm font-bold text-[#4285f4]">
+									G
+								</span>
+							)}
+							Continue with Google
+						</button>
 					</section>
 				</div>
 			)}
@@ -432,7 +480,7 @@ export function ProductDialogs({
 								{selectedProduct.description ||
 									"No description has been added for this product."}
 							</p>
-							<div className="mt-6 flex justify-end border-t border-[var(--line)] pt-4">
+							<div className="mt-6 flex justify-between border-t border-[var(--line)] pt-4">
 								<button
 									className="flex items-center gap-2 rounded-xl border border-[var(--line)] px-4 py-2.5 text-xs font-semibold text-[#59665e] transition hover:bg-[#f5f7f3]"
 									onClick={() =>
@@ -453,6 +501,16 @@ export function ProductDialogs({
 									{favoriteIds.includes(selectedProduct.id)
 										? "Remove from favorites"
 										: "Add to favorites"}
+								</button>
+								<button
+									className="flex items-center gap-2 rounded-xl bg-[var(--green)] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-[var(--green-dark)]"
+									onClick={() => {
+										addToCart(selectedProduct);
+										setSelectedProduct(null);
+									}}
+									type="button"
+								>
+									<ShoppingCart size={15} /> Add to cart
 								</button>
 							</div>
 						</div>

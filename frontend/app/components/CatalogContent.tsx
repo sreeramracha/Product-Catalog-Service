@@ -11,6 +11,7 @@ import {
 	LoaderCircle,
 	Pencil,
 	Search,
+	ShoppingCart,
 	Sparkles,
 	Tag,
 	Trash2,
@@ -34,6 +35,9 @@ type Props = {
 	appliedRange: { min: string; max: string } | null;
 	query: string;
 	setQuery: Dispatch<SetStateAction<string>>;
+	searchMode: "keyword" | "meaning";
+	setSearchMode: Dispatch<SetStateAction<"keyword" | "meaning">>;
+	searchProducts: FormEventHandler<HTMLFormElement>;
 	sortOrder: string;
 	setSortOrder: Dispatch<SetStateAction<string>>;
 	minPrice: string;
@@ -46,14 +50,15 @@ type Props = {
 	currentPage: number;
 	setCurrentPage: Dispatch<SetStateAction<number>>;
 	pageCount: number;
-	favoriteIds: number[];
+	favoriteIds: string[];
 	toggleFavorite: (product: Product) => void;
 	setSelectedProduct: Dispatch<SetStateAction<Product | null>>;
 	isAdmin: boolean;
 	setEditingProduct: Dispatch<SetStateAction<Product | null>>;
-	pitchLoading: number | null;
+	pitchLoading: string | null;
 	generatePitch: (product: Product) => void | Promise<void>;
 	deleteProduct: (product: Product) => void | Promise<void>;
+	addToCart: (product: Product) => void;
 };
 
 export function CatalogContent({
@@ -68,6 +73,9 @@ export function CatalogContent({
 	appliedRange,
 	query,
 	setQuery,
+	searchMode,
+	setSearchMode,
+	searchProducts,
 	sortOrder,
 	setSortOrder,
 	minPrice,
@@ -88,14 +96,15 @@ export function CatalogContent({
 	pitchLoading,
 	generatePitch,
 	deleteProduct,
+	addToCart,
 }: Props) {
 	return (
 		<>
 			<div className="mb-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
 				<StatCard
-					label="Total products"
+					label="Products in results"
 					value={loading ? "—" : products.length.toString()}
-					detail="In your catalog"
+					detail="Current result set"
 					icon={<Boxes size={18} />}
 					accent="green"
 				/>
@@ -152,18 +161,45 @@ export function CatalogContent({
 						</div>
 					</div>
 					<div className="flex flex-col gap-2 lg:flex-row lg:items-center">
-						<label className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-[var(--line)] px-3 py-2.5 text-[#8b958e] focus-within:border-[#a7c3ad]">
-							<Search size={16} />
-							<input
-								aria-label="Search products"
-								className="w-full bg-transparent text-xs text-[var(--ink)] outline-none placeholder:text-[#a3aaa5]"
+						<form
+							className="flex min-w-0 flex-1 items-center gap-2"
+							onSubmit={searchProducts}
+						>
+							<label className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-[var(--line)] px-3 py-2.5 text-[#8b958e] focus-within:border-[#a7c3ad]">
+								<Search size={16} />
+								<input
+									aria-label="Search products"
+									className="w-full bg-transparent text-xs text-[var(--ink)] outline-none placeholder:text-[#a3aaa5]"
+									onChange={(event) =>
+										setQuery(event.target.value)
+									}
+									placeholder="Search products..."
+									value={query}
+								/>
+							</label>
+							<select
+								aria-label="Search type"
+								className="rounded-xl border border-[var(--line)] bg-white px-3 py-2.5 text-xs text-[#59665e] outline-none focus:border-[#a7c3ad]"
 								onChange={(event) =>
-									setQuery(event.target.value)
+									setSearchMode(
+										event.target.value === "meaning"
+											? "meaning"
+											: "keyword",
+									)
 								}
-								placeholder="Search products..."
-								value={query}
-							/>
-						</label>
+								value={searchMode}
+							>
+								<option value="keyword">Keyword</option>
+								<option value="meaning">Meaning</option>
+							</select>
+							<button
+								aria-label="Search catalog"
+								className="rounded-xl bg-[var(--green)] p-2.5 text-white hover:bg-[var(--green-dark)]"
+								type="submit"
+							>
+								<Search size={15} />
+							</button>
+						</form>
 						<select
 							aria-label="Filter by category"
 							className="rounded-xl border border-[var(--line)] bg-white px-3 py-2.5 text-xs text-[#59665e] outline-none focus:border-[#a7c3ad]"
@@ -187,6 +223,11 @@ export function CatalogContent({
 							}
 							value={sortOrder}
 						>
+							{sortOrder === "relevance" && (
+								<option value="relevance">
+									Relevance
+								</option>
+							)}
 							<option value="name-asc">
 								Name: A to Z
 							</option>
@@ -253,7 +294,7 @@ export function CatalogContent({
 				</div>
 
 				<div className="overflow-x-auto">
-					<table className="w-full min-w-[720px] border-collapse text-left">
+					<table className="w-full min-w-[760px] border-collapse text-left">
 						<thead>
 							<tr className="border-b border-[var(--line)] bg-[#fbfcfa] text-[10px] font-semibold uppercase tracking-[0.1em] text-[#929b95]">
 								<th className="px-6 py-3.5 font-semibold">
@@ -442,6 +483,15 @@ export function CatalogContent({
 													type="button"
 												>
 													<Eye size={15} />
+												</button>
+												<button
+													aria-label={`Add ${product.name} to cart`}
+													className="rounded-lg p-2 text-[#819087] hover:bg-[#edf4ee] hover:text-[var(--green)]"
+													onClick={() => addToCart(product)}
+													title="Add to cart"
+													type="button"
+												>
+													<ShoppingCart size={15} />
 												</button>
 												{isAdmin && (
 													<button

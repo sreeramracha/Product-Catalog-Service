@@ -7,6 +7,8 @@ type FormFieldProps = {
 	min?: string;
 	step?: string;
 	list?: string;
+	minLength?: number;
+	maxLength?: number;
 };
 
 export function FormField({
@@ -18,6 +20,8 @@ export function FormField({
 	min,
 	step,
 	list,
+	minLength,
+	maxLength,
 }: FormFieldProps) {
 	return (
 		<label className="block text-xs font-medium text-[#59665e]">
@@ -27,6 +31,8 @@ export function FormField({
 				defaultValue={defaultValue}
 				list={list}
 				min={min}
+				minLength={minLength}
+				maxLength={maxLength}
 				name={name}
 				required={required}
 				step={step}

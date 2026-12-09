@@ -14,7 +14,7 @@ type Props = {
 	categories: string[];
 	showFavorites: boolean;
 	setShowFavorites: Dispatch<SetStateAction<boolean>>;
-	favoriteIds: number[];
+	favoriteIds: string[];
 	setCategoryFilter: Dispatch<SetStateAction<string>>;
 	adminUser: AuthUser | null;
 	isAdmin: boolean;
@@ -145,10 +145,14 @@ export function CatalogSidebar({
 					</div>
 					<div>
 						<p className="text-xs font-semibold">
-							{adminUser?.email ?? "Catalog visitor"}
+							{adminUser?.email || "Signed-in user"}
 						</p>
 						<p className="text-[11px] text-[var(--muted)]">
-							{isAdmin ? "Administrator" : "Read-only access"}
+							{isAdmin
+								? "Administrator"
+								: adminUser
+									? "Customer account"
+									: "Guest"}
 						</p>
 					</div>
 					{isAdmin && (

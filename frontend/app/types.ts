@@ -4,7 +4,7 @@ export type Category = {
 };
 
 export type Product = {
-	id: number;
+	id: string;
 	name: string;
 	price: number;
 	description?: string | null;
@@ -12,8 +12,31 @@ export type Product = {
 	imageUrl?: string | null;
 };
 
+export type CartItem = {
+	product: Product;
+	quantity: number;
+};
+
+export type PaymentGateway = "STRIPE" | "RAZORPAY";
+
+export type Payment = {
+	id: string;
+	orderRef: string;
+	amount: number;
+	currency: string;
+	gateway: PaymentGateway;
+	status: string;
+	paymentUrl: string | null;
+	failureReason: string | null;
+};
+
 export type SearchResults = {
 	content: Product[];
+};
+
+export type MeaningHit = {
+	name: string;
+	score: number;
 };
 
 export type Toast = {

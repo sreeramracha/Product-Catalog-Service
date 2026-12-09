@@ -6,6 +6,7 @@ import com.project.productcatalogservice.mapper.ProductMapper;
 import com.project.productcatalogservice.model.Product;
 import com.project.productcatalogservice.service.IProductService;
 import com.project.productcatalogservice.service.PitchService;
+import com.project.productcatalogservice.service.ProductReader;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -27,12 +28,14 @@ public class ProductController {
     private final PitchService pitchService;
     private final IProductService supplierService;
     private final ProductMapper productMapper;
+    private final ProductReader  productReader;
 
-    public ProductController(IProductService productService, PitchService pitchService, @Qualifier("dummyProductService") IProductService supplierService, ProductMapper productMapper) {
+    public ProductController(IProductService productService, PitchService pitchService, @Qualifier("dummyProductService") IProductService supplierService, ProductMapper productMapper, ProductReader productReader) {
         this.productService = productService;
         this.pitchService = pitchService;
         this.supplierService = supplierService;
         this.productMapper = productMapper;
+        this.productReader = productReader;
     }
 
     @GetMapping
@@ -74,8 +77,9 @@ public class ProductController {
 
     @GetMapping("/{id}")
     ResponseEntity<ProductDto> getProductById(@PathVariable("id") UUID id){
-        Product product = productService.getProductById(id);
+//        Product product = productService.getProductById(id);
 //        Product product = supplierService.getProductById(id);
+        Product product = productReader.read(id);
         if (product == null){
             return new ResponseEntity<>(HttpStatus.NOT_FOUND);
         }

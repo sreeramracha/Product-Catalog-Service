@@ -9,6 +9,8 @@ import com.project.productcatalogservice.repository.CategoryRepository;
 import com.project.productcatalogservice.repository.ProductRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.context.annotation.Primary;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -48,6 +50,7 @@ public class StorageProductService implements IProductService {
         return productRepository.findByIdAndState(id, State.ACTIVE).orElse(null);
     }
 
+    @CacheEvict(cacheNames = "meaningSearch", allEntries = true)
     @Override
     public Product createProduct(ProductDto productDto) {
 
@@ -60,6 +63,11 @@ public class StorageProductService implements IProductService {
         return productRepository.save(product);
     }
 
+
+    @Caching(evict = {
+            @CacheEvict(cacheNames = "product", key = "#id"),
+            @CacheEvict(cacheNames = "meaningSearch", allEntries = true)
+    })
     @Override
     public Product replaceProduct(UUID id, ProductDto productDto) {
         Product product = getProductById(id);
@@ -78,6 +86,10 @@ public class StorageProductService implements IProductService {
         return productRepository.save(product);
     }
 
+    @Caching(evict = {
+            @CacheEvict(cacheNames = "product", key = "#id"),
+            @CacheEvict(cacheNames = "meaningSearch", allEntries = true)
+    })
     @Override
     public Product patchProduct(UUID id, ProductDto patch) {
         Product product = getProductById(id);
@@ -117,6 +129,10 @@ public class StorageProductService implements IProductService {
         return productRepository.save(product);
     }
 
+    @Caching(evict = {
+            @CacheEvict(cacheNames = "product", key = "#id"),
+            @CacheEvict(cacheNames = "meaningSearch", allEntries = true)
+    })
     @Override
     public boolean deleteProductById(UUID id) {
         Product product = productRepository.findById(id).orElse(null);

@@ -79,12 +79,12 @@ public class ProductController {
     ResponseEntity<ProductDto> getProductById(@PathVariable("id") UUID id){
 //        Product product = productService.getProductById(id);
 //        Product product = supplierService.getProductById(id);
-        Product product = productReader.read(id);
+        ProductDto product = productReader.read(id);
         if (product == null){
             return new ResponseEntity<>(HttpStatus.NOT_FOUND);
         }
 
-        return new ResponseEntity<>(productMapper.toDto(product), HttpStatus.OK);
+        return new ResponseEntity<>(product, HttpStatus.OK);
     }
 
     @GetMapping("/{id}/pitch")

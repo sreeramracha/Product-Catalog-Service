@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.util.concurrent.ThreadLocalRandom;
 
 import com.project.productcatalogservice.cache.MeaningSearchCacheValue;
+import com.project.productcatalogservice.dto.ProductDto;
 import org.springframework.boot.cache.autoconfigure.RedisCacheManagerBuilderCustomizer;
 import org.springframework.cache.annotation.CachingConfigurer;
 import org.springframework.cache.annotation.EnableCaching;
@@ -17,8 +18,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.cache.RedisCacheConfiguration;
 import org.springframework.data.redis.serializer.JacksonJsonRedisSerializer;
 import org.springframework.data.redis.serializer.RedisSerializationContext;
-
-import com.project.productcatalogservice.model.Product;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -36,7 +35,7 @@ public class CacheConfig implements CachingConfigurer {
                 )
                 .serializeValuesWith(
                         RedisSerializationContext.SerializationPair.fromSerializer(
-                            new JacksonJsonRedisSerializer<>(Product.class)
+                        new JacksonJsonRedisSerializer<>(ProductDto.class)
                         )
                 )
         );

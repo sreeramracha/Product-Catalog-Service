@@ -1,6 +1,8 @@
 package com.project.productcatalogservice.service;
 
+import com.project.productcatalogservice.dto.ProductDto;
 import com.project.productcatalogservice.exceptions.ProductNotExistException;
+import com.project.productcatalogservice.mapper.ProductMapper;
 import com.project.productcatalogservice.model.Product;
 import lombok.RequiredArgsConstructor;
 import org.springframework.cache.annotation.Cacheable;
@@ -13,11 +15,13 @@ import java.util.UUID;
 public class ProductReader {
 
     private final IProductService productService;
+    private final ProductMapper productMapper;
 
     @Cacheable(cacheNames = "product", key = "#id")
-    public Product read(UUID id) {
+    public ProductDto read(UUID id) {
         try {
-            return productService.getProductById(id);
+            Product product = productService.getProductById(id);
+            return product == null ? null : productMapper.toDto(product);
         } catch(ProductNotExistException e){
             return null;
         }
